@@ -354,7 +354,8 @@ async function refreshWeeklyBoard(testChannel = false) {
     routes = routes.map(route => withAtlasAircraft(route, atlasIndex));
     days.push({ date, routes });
   }
-  const pages = paginateEmbeds(weeklyEmbeds(days, operationalDate));
+  const todayUTC = new Date().toISOString().slice(0, 10);
+  const pages = paginateEmbeds(weeklyEmbeds(days, todayUTC));
   const heading = `${testChannel ? "🧪 **TEST BOARD**\n" : ""}✈️ **ROUTES OF THE WEEK**\n🗓️ ${dates[0]} — ${dates[6]} UTC\nFly the routes below and file your PIREP through Atlas.`;
   // Keep the board messages and update them instead of creating duplicates.
   const resultIds = [];
