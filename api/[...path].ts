@@ -430,7 +430,14 @@ app.post("/api/post-routes", async (req, res) => {
       const link = pirepUrl(route, atlasIndex);
       return [tail, details].filter(Boolean).join(" ") + (link ? ` | [File PIREP](${link})` : "");
     });
-    await sendDiscordMessage(`${req.body?.includePilotPing !== false ? "<@&1208309349064376320>\n" : ""}**${day}**\n\n${lines.join("\n\n")}\n\n📌 NOTAMs are pinned to the channel`);
+    const pages = [`${req.body?.includePilotPing !== false ? "<@&1208309349064376320>\n" : ""}**${day}**\n\n`];
+    for (const line of lines) {
+      if (line.length > 1400) throw new Error("A route is too long to post to Discord. Shorten its details.");
+      if ((pages[pages.length - 1] + line).length > 1500) pages.push(`**${day} (continued)**\n\n`);
+      pages[pages.length - 1] += line + "\n\n";
+    }
+    pages[pages.length - 1] += "📌 NOTAMs are pinned to the channel";
+    for (const page of pages) await sendDiscordMessage(page);
     await pool.query("UPDATE daily_route_plans SET posted = TRUE WHERE date = $1", [date]);
     // A manual count override becomes the saved count, so the board keeps the
     // same selection that was just posted instead of drawing a different set.
