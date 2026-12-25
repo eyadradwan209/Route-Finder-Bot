@@ -4,7 +4,7 @@ import express from "express";
 import multer from "multer";
 import { parse } from "csv-parse/sync";
 import { Pool } from "pg";
-import { indexAtlasRoutes, pirepUrl, withAtlasAircraft, durationMinutes, dateRange, mondayOf, weeklyEmbeds, paginateEmbeds } from "../lib/atlas-board/index.cjs";
+import { indexAtlasRoutes, pirepUrl, withAtlasAircraft, durationMinutes, dailyEmbeds } from "../lib/atlas-board/index.cjs";
 
 const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024 } });
@@ -135,7 +135,10 @@ function flagToEmoji(value: string) {
   return [...match[1].toUpperCase()].map((letter) => String.fromCodePoint(0x1f1e6 + letter.charCodeAt(0) - 65)).join("");
 }
 
+// Posting stays paused until the owner explicitly asks to resume.
+const discordPostingPaused = true;
 async function sendDiscordMessage(message: string, options: any = {}) {
+  if (discordPostingPaused) throw new Error("Discord posting is paused until the owner asks to resume.");
   const token = process.env.DISCORD_BOT_TOKEN;
   if (!token) throw new Error("DISCORD_BOT_TOKEN is not configured in Vercel.");
   await ensureSchema();
@@ -144,6 +147,7 @@ async function sendDiscordMessage(message: string, options: any = {}) {
   if (!channelId) throw new Error("No Discord schedule channel is configured.");
   const headers = { Authorization: `Bot ${token}`, "Content-Type": "application/json" };
   let content = message.replace(/\bflag_[a-z]{2}\b/gi, flagToEmoji);
+  let embeds = options.embeds?.map((embed: any) => ({ ...embed, description: embed.description.replace(/\bflag_[a-z]{2}\b/gi, flagToEmoji) }));
   try {
     const channel = await fetch(`https://discord.com/api/v10/channels/${channelId}`, { headers });
     const guildId = channel.ok ? (await channel.json()).guild_id : undefined;
@@ -152,15 +156,16 @@ async function sendDiscordMessage(message: string, options: any = {}) {
       if (emojisResponse.ok) {
         const emojis = await emojisResponse.json();
         const byName = new Map(emojis.map((emoji: any) => [emoji.name, emoji]));
-        content = content.replace(/:([A-Za-z0-9_]+):/g, (raw, name) => {
+        const resolveEmojis = (text: string) => text.replace(/:([A-Za-z0-9_]+):/g, (raw, name) => {
           const emoji = byName.get(name);
           return emoji ? `<${emoji.animated ? "a" : ""}:${emoji.name}:${emoji.id}>` : raw;
         });
+        content = resolveEmojis(content);
+        if (embeds) embeds = embeds.map((embed: any) => ({ ...embed, description: resolveEmojis(embed.description) }));
       }
     }
   } catch { /* Sending still works even if the emoji lookup is unavailable. */ }
   const target = options.messageId ? `/messages/${options.messageId}` : "/messages";
-  const embeds = options.embeds?.map((embed: any) => ({ ...embed, description: embed.description.replace(/\bflag_[a-z]{2}\b/gi, flagToEmoji) }));
   const response = await fetch(`https://discord.com/api/v10/channels/${channelId}${target}`, {
     method: options.messageId ? "PATCH" : "POST", headers, body: JSON.stringify({ content, ...(embeds ? { embeds } : {}), ...(options.noPing ? { allowed_mentions: { parse: [] } } : {}) }),
   });
@@ -206,8 +211,7 @@ app.post("/api/schedule", async (req, res) => {
     const previous = next[date];
     next[date] = { airports: [...new Set(codes)].sort(), routeCount, customRoutes: Array.isArray(previous?.customRoutes) ? previous.customRoutes : [] };
     await pool.query("INSERT INTO settings (key, value) VALUES ('airport_schedule', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify(next)]);
-    const boardWarning = await updateExistingBoard();
-    res.json({ boardWarning, date, airports: next[date].airports, routeCount, schedule: next });
+    res.json({ date, airports: next[date].airports, routeCount, schedule: next });
   } catch { res.status(500).json({ error: "Could not save the airport schedule." }); }
 });
 
@@ -231,8 +235,7 @@ app.post("/api/custom-route", async (req, res) => {
     const customRoutes = Array.isArray(previous?.customRoutes) ? previous.customRoutes : [];
     next[date] = { airports, routeCount, customRoutes: [...customRoutes, route] };
     await pool.query("INSERT INTO settings (key, value) VALUES ('airport_schedule', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify(next)]);
-    const boardWarning = await updateExistingBoard();
-    res.json({ boardWarning, date, route, schedule: next });
+    res.json({ date, route, schedule: next });
   } catch { res.status(500).json({ error: "Could not save the one-time route." }); }
 });
 
@@ -247,8 +250,7 @@ app.post("/api/remove-schedule", async (req, res) => {
     if (!Object.prototype.hasOwnProperty.call(next, date)) return res.status(404).json({ error: "Saved day not found." });
     delete next[date];
     await pool.query("INSERT INTO settings (key, value) VALUES ('airport_schedule', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify(next)]);
-    const boardWarning = await updateExistingBoard();
-    res.json({ boardWarning, removed: date, schedule: next });
+    res.json({ removed: date, schedule: next });
   } catch { res.status(500).json({ error: "Could not remove the saved day." }); }
 });
 
@@ -307,7 +309,7 @@ async function getPlan(date: string, airports: string[], routeCount: number, cus
     return winner.rows[0].routes;
 }
 
-async function syncAtlas(refreshBoard = false) {
+async function syncAtlas() {
   if (!process.env.ATLAS_API_KEY) throw new Error("Add ATLAS_API_KEY to the Vercel project first.");
   const response = await fetch("https://atlas.va-center.com/api/external/routes/all", {
     headers: { Authorization: `Bearer ${process.env.ATLAS_API_KEY}` }, signal: AbortSignal.timeout(15000),
@@ -320,83 +322,19 @@ async function syncAtlas(refreshBoard = false) {
   if (payload.data.length && !matched) throw new Error(`Atlas returned routes in an unrecognized format. Fields: ${Object.keys(payload.data[0] || {}).join(", ")}. No changes were saved.`);
   const snapshot = { index, syncedAt: new Date().toISOString(), total: payload.data.length, matched, ambiguous: Object.values(index).filter(value => value === null).length };
   await pool.query("INSERT INTO settings (key, value) VALUES ('atlas_route_index', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify(snapshot)]);
-  if (refreshBoard) await updateExistingBoard();
   return { syncedAt: snapshot.syncedAt, total: snapshot.total, matched: snapshot.matched, ambiguous: snapshot.ambiguous };
 }
 
 app.post("/api/atlas-sync", async (_req, res) => {
-  try { await ensureSchema(); res.json(await syncAtlas(true)); }
+  try { await ensureSchema(); res.json(await syncAtlas()); }
   catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : "Atlas sync failed." }); }
 });
 
-async function refreshWeeklyBoard() {
-  const settings = await pool.query("SELECT key, value FROM settings WHERE key IN ('airport_schedule', 'weekly_board_messages', 'atlas_route_index')");
-  const values = Object.fromEntries(settings.rows.map(row => [row.key, row.value]));
-  const schedule = values.airport_schedule ? JSON.parse(values.airport_schedule) : {};
-  const atlasIndex = values.atlas_route_index ? JSON.parse(values.atlas_route_index).index : {};
-  const oldBoard = values.weekly_board_messages ? JSON.parse(values.weekly_board_messages) : {};
-  // At 19:00 UTC the operational day switches to tomorrow, just like the daily post.
-  const operationalDate = new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 10);
-  const dates = dateRange(mondayOf(operationalDate));
-  const days = [];
-  for (const date of dates) {
-    const entry = schedule[date];
-    let routes = [];
-    if (entry) {
-      const airports = Array.isArray(entry) ? entry : entry.airports || [];
-      const custom = Array.isArray(entry) ? [] : entry.customRoutes || [];
-      const count = Array.isArray(entry) ? 4 : (Number.isFinite(Number(entry.routeCount)) ? Number(entry.routeCount) : 4);
-      if (airports.length || custom.length) routes = await getPlan(date, airports, count, custom);
-    } else {
-      const posted = await pool.query("SELECT routes FROM daily_route_plans WHERE date = $1 AND posted = TRUE", [date]);
-      if (posted.rows[0]) routes = posted.rows[0].routes;
-    }
-    routes = routes.map(route => withAtlasAircraft(route, atlasIndex));
-    days.push({ date, routes });
-  }
-  const todayUTC = new Date().toISOString().slice(0, 10);
-  const pages = paginateEmbeds(weeklyEmbeds(days, todayUTC));
-  const heading = `✈️ **ROUTES OF THE WEEK**\n🗓️ ${dates[0]} — ${dates[6]} UTC\nFly the routes below and file your PIREP through Atlas.`;
-  // Keep the board messages and update them instead of creating duplicates.
-  const resultIds = [];
-  let boardChannelId = oldBoard.channelId;
-  for (let i = 0; i < pages.length; i++) {
-    let sent;
-    const content = i === 0 ? heading : "✈️ **ROUTES OF THE WEEK · continued**";
-    try { sent = await sendDiscordMessage(content, { messageId: oldBoard.ids?.[i], embeds: pages[i], noPing: true }); }
-    catch (error) {
-      if (error.status !== 404 || !oldBoard.ids?.[i]) throw error;
-      sent = await sendDiscordMessage(content, { embeds: pages[i], noPing: true });
-    }
-    resultIds.push(sent.id);
-    boardChannelId = sent.channelId;
-  }
-  // Remove surplus pages after a shorter board update.
-  for (const id of (oldBoard.ids || []).slice(resultIds.length)) {
-    const channel = process.env.DISCORD_CHANNEL_ID || oldBoard.channelId;
-    if (channel && process.env.DISCORD_BOT_TOKEN) await fetch(`https://discord.com/api/v10/channels/${channel}/messages/${id}`, { method: "DELETE", headers: { Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN}` } });
-  }
-  await pool.query("INSERT INTO settings (key, value) VALUES ('weekly_board_messages', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify({ ids: resultIds, channelId: boardChannelId })]);
-  return { start: dates[0], end: dates[6], pages: pages.length };
-}
-
-async function updateExistingBoard() {
-  try {
-    const current = await pool.query("SELECT value FROM settings WHERE key = 'weekly_board_messages'");
-    if (current.rows[0]) await refreshWeeklyBoard();
-    return undefined;
-  } catch (error) {
-    console.error("Weekly board refresh failed:", error);
-    return "Saved successfully, but the weekly board could not be refreshed.";
-  }
-}
-
-app.post("/api/weekly-board", async (_req, res) => {
-  try { await ensureSchema(); res.json(await refreshWeeklyBoard()); }
-  catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : "Could not update the weekly board." }); }
-});
-
 app.post("/api/post-routes", async (req, res) => {
+  if (discordPostingPaused) {
+    if (req.body?.manual === true) return res.status(423).json({ error: "Discord posting is paused until the owner asks to resume." });
+    return res.json({ message: "Discord posting is paused; no routes were posted or cleared.", paused: true });
+  }
   try {
     await ensureSchema();
     const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -420,33 +358,28 @@ app.post("/api/post-routes", async (req, res) => {
     const atlasIndex = atlasFresh && atlasSetting.rows[0] ? JSON.parse(atlasSetting.rows[0].value).index : {};
     const lines = routesToPost.map((selected: any) => {
       const route = withAtlasAircraft(selected, atlasIndex);
-      const origin = `${route.originCity || ""}${route.originFlag ? " " + route.originFlag : ""}(${route.origin})`;
-      const destination = `${route.destinationCity || ""}${route.destinationFlag ? " " + route.destinationFlag : ""}(${route.destination})`;
-      const tail = route.airlineEmoji ? `:${route.airlineEmoji}:` : "";
-      const details = [route.flightNumber || "", `${origin} —> ${destination}`, route.aircraft || "", route.duration || ""].filter(Boolean).join(" | ");
+      const origin = `${route.originCity || ""}${route.originFlag ? " " + route.originFlag : ""} (${route.origin})`.trim();
+      const destination = `${route.destinationCity || ""}${route.destinationFlag ? " " + route.destinationFlag : ""} (${route.destination})`.trim();
+      const tail = route.airlineEmoji ? `:${route.airlineEmoji}:` : "✈️";
       const link = pirepUrl(route, atlasIndex);
-      return [tail, details].filter(Boolean).join(" ") + (link ? ` | [File PIREP](${link})` : "");
+      const details = [route.aircraft || "Aircraft TBA", route.duration || "Time TBA", link ? `[File PIREP](${link})` : null].filter(Boolean).join(" • ");
+      return `${tail} **${route.flightNumber || "Flight"}** · ${origin} → ${destination}\n> ${details}`;
     });
-    const pages = [`${req.body?.includePilotPing !== false ? "<@&1208309349064376320>\n" : ""}**${day}**\n\n`];
-    for (const line of lines) {
-      if (line.length > 1400) throw new Error("A route is too long to post to Discord. Shorten its details.");
-      if ((pages[pages.length - 1] + line).length > 1500) pages.push(`**${day} (continued)**\n\n`);
-      pages[pages.length - 1] += line + "\n\n";
+    const dateLabel = new Date(date + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+    const embeds = dailyEmbeds(`📅 ${day}, ${dateLabel}`, lines);
+    for (let i = 0; i < embeds.length; i++) {
+      const ping = i === 0 && req.body?.includePilotPing !== false ? "<@&1208309349064376320>" : "";
+      await sendDiscordMessage(ping, { embeds: [embeds[i]] });
     }
-    pages[pages.length - 1] += "📌 NOTAMs are pinned to the channel";
-    for (const page of pages) await sendDiscordMessage(page);
     await pool.query("UPDATE daily_route_plans SET posted = TRUE WHERE date = $1", [date]);
-    // A manual count override becomes the saved count, so the board keeps the
-    // same selection that was just posted instead of drawing a different set.
+    // Keep the manual count with the saved schedule.
     if (req.body?.manual === true && scheduledDay && Number.isFinite(requestedCount)) {
       const entry = Array.isArray(scheduledDay) ? { airports: scheduledDay, customRoutes: [] } : scheduledDay;
       schedule[date] = { ...entry, routeCount };
       await pool.query("INSERT INTO settings (key, value) VALUES ('airport_schedule', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify(schedule)]);
     }
     if (req.body?.manual !== true) { delete schedule[date]; await pool.query("INSERT INTO settings (key, value) VALUES ('airport_schedule', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify(schedule)]); await pool.query("INSERT INTO settings (key, value) VALUES ('featured_airports', '[]') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"); }
-    let boardWarning;
-    try { await refreshWeeklyBoard(); } catch (error) { boardWarning = "Daily routes posted, but the weekly board could not be refreshed."; console.error(boardWarning, error); }
-    res.json({ message: `Posted ${routesToPost.length} routes for ${day}`, count: routesToPost.length, day, date, boardWarning });
+    res.json({ message: `Posted ${routesToPost.length} routes for ${day}`, count: routesToPost.length, day, date });
   } catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : "Could not post routes to Discord." }); }
 });
 

@@ -127,13 +127,13 @@ export default function Home() {
   const removeAirportMutation = useRemoveAirport();
   const updateRoute = useUpdateRoute();
 
-  const runBoardAction = async (action: "atlas-sync" | "weekly-board") => {
+  const runBoardAction = async (action: "atlas-sync") => {
     setBoardAction(action);
     try {
       const response = await fetch(`/api/${action}`, { method: "POST" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Please try again.");
-      toast({ title: action === "atlas-sync" ? "Atlas Routes Synced" : "Weekly Board Updated", description: action === "atlas-sync" ? `${result.matched} unique flight and airport combinations found in Atlas; ${result.ambiguous} ambiguous.` : `Board updated for ${result.start} to ${result.end} UTC.` });
+      toast({ title: "Atlas Routes Synced", description: `${result.matched} unique flight and airport combinations found in Atlas; ${result.ambiguous} ambiguous.` });
     } catch (error: any) {
       toast({ title: "Update Failed", description: error?.message || "Please try again.", variant: "destructive" });
     } finally { setBoardAction(""); }
@@ -522,10 +522,9 @@ export default function Home() {
         </div>
 
         <Card className="mb-6 shadow-sm border-border bg-card">
-          <CardHeader><CardTitle className="text-sm uppercase tracking-wider">Atlas & Weekly Board</CardTitle><CardDescription>Sync Atlas route IDs, then post or update the seven-day Discord board without a ping. Daily posts use the same saved selections.</CardDescription></CardHeader>
+          <CardHeader><CardTitle className="text-sm uppercase tracking-wider">Atlas Route Sync</CardTitle><CardDescription>Sync Atlas route IDs and aircraft. Discord posting is paused until you ask to resume.</CardDescription></CardHeader>
           <CardContent className="flex flex-wrap gap-3">
             <Button variant="outline" disabled={!!boardAction} onClick={() => runBoardAction("atlas-sync")}>{boardAction === "atlas-sync" ? "Syncing..." : "Sync Atlas Routes"}</Button>
-            <Button variant="outline" disabled={!!boardAction} onClick={() => runBoardAction("weekly-board")}>{boardAction === "weekly-board" ? "Updating..." : "Update Weekly Board"}</Button>
           </CardContent>
         </Card>
 
@@ -573,9 +572,9 @@ export default function Home() {
                 </span>
               </label>
               <div className="mt-auto pt-2">
-                <Button onClick={handlePostRoutes} disabled={postRoutes.isPending || total === 0} className="w-full font-mono" data-testid="button-post-routes">
+                <Button onClick={handlePostRoutes} disabled={true} className="w-full font-mono" data-testid="button-post-routes">
                   {postRoutes.isPending ? <RefreshCw className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
-                  {postRoutes.isPending ? "Posting..." : "Post Routes"}
+                  Posting Paused
                 </Button>
               </div>
             </CardContent>
