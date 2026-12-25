@@ -363,7 +363,7 @@ app.post("/api/post-routes", async (req, res) => {
       const tail = route.airlineEmoji ? `:${route.airlineEmoji}:` : "✈️";
       const link = pirepUrl(route, atlasIndex);
       const details = [route.aircraft || "Aircraft TBA", route.duration || "Time TBA", link ? `[File PIREP](${link})` : null].filter(Boolean).join(" • ");
-      return `${tail} **${route.flightNumber || "Flight"}** · ${origin} → ${destination}\n> ${details}`;
+      return `${tail} **${route.flightNumber || "Flight"}** · ${origin} ↔ ${destination}\n> ${details}`;
     });
     const dateLabel = new Date(date + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
     const embeds = dailyEmbeds(`📅 ${day}, ${dateLabel}`, lines);

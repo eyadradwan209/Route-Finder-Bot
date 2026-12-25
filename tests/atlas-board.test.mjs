@@ -30,7 +30,7 @@ test('sorts duration values and creates a UTC date range across months', () => {
 
 
 test('daily embeds preserve route text and include the PIREP link', () => {
-  const lines = [':unitedtail: **UA2754** · Minneapolis flag_us (KMSP) → San Francisco flag_us (KSFO)\n> B738 • 4:18 • [File PIREP](https://example.com/123)'];
+  const lines = [':unitedtail: **UA2754** · Minneapolis flag_us (KMSP) ↔ San Francisco flag_us (KSFO)\n> B738 • 4:18 • [File PIREP](https://example.com/123)'];
   const [embed] = atlasBoard.dailyEmbeds('Friday', lines);
   assert.equal(embed.title, 'Friday');
   assert.ok(embed.description.includes(lines[0]));
