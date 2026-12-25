@@ -280,6 +280,12 @@ components:
     PostRoutesRequest:
       type: object
       properties:
+        date:
+          type: string
+        routeCount:
+          type: integer
+        manual:
+          type: boolean
         day:
           type: string
           description: Override the day name (e.g. "Monday"). Defaults to current UTC day.

@@ -93,6 +93,7 @@ export default function Home() {
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [boardAction, setBoardAction] = useState("");
   const [dayOverride, setDayOverride] = useState("");
   const [postDate, setPostDate] = useState("");
   const [manualRouteCount, setManualRouteCount] = useState("4");
@@ -125,6 +126,18 @@ export default function Home() {
   const addAirportsMutation = useAddAirports();
   const removeAirportMutation = useRemoveAirport();
   const updateRoute = useUpdateRoute();
+
+  const runBoardAction = async (action: "atlas-sync" | "weekly-board") => {
+    setBoardAction(action);
+    try {
+      const response = await fetch(`/api/${action}`, { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Please try again.");
+      toast({ title: action === "atlas-sync" ? "Atlas Routes Synced" : "Weekly Board Updated", description: action === "atlas-sync" ? `${result.matched} unique flight and airport combinations found in Atlas; ${result.ambiguous} ambiguous.` : `Board updated for ${result.start} to ${result.end} UTC.` });
+    } catch (error: any) {
+      toast({ title: "Update Failed", description: error?.message || "Please try again.", variant: "destructive" });
+    } finally { setBoardAction(""); }
+  };
 
   const loadSchedules = async () => {
     setIsLoadingSchedules(true);
@@ -244,7 +257,7 @@ export default function Home() {
       const response = await fetch("/api/schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date: scheduleDate, codes: scheduleAirports, routeCount: Number(scheduleRouteCount) }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not save the schedule.");
-      toast({ title: "Day Scheduled", description: result.airports.join(", ") + " saved for " + result.date + "." });
+      toast({ title: "Day Scheduled", description: result.boardWarning || result.airports.join(", ") + " saved for " + result.date + "." });
       setSavedSchedules(result.schedule || {});
       setScheduleAirports("");
     } catch (error: any) {
@@ -267,7 +280,7 @@ export default function Home() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not remove the saved day.");
       setSavedSchedules(result.schedule || {});
-      toast({ title: "Saved Day Removed", description: date + " was removed from your schedule." });
+      toast({ title: "Saved Day Removed", description: result.boardWarning || date + " was removed from your schedule." });
     } catch (error: any) {
       toast({ title: "Remove Failed", description: error?.message || "Could not remove the saved day.", variant: "destructive" });
     }
@@ -281,7 +294,7 @@ export default function Home() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not save the one-time route.");
       setSavedSchedules(result.schedule || {});
-      toast({ title: "One-Time Route Saved", description: `${oneTimeRoute.flightNumber} will be posted on ${oneTimeRouteDate}.` });
+      toast({ title: "One-Time Route Saved", description: result.boardWarning || `${oneTimeRoute.flightNumber} will be posted on ${oneTimeRouteDate}.` });
       setOneTimeRoute((current) => ({ ...current, flightNumber: "", duration: "" }));
     } catch (error: any) {
       toast({ title: "Save Failed", description: error?.message || "Could not save the one-time route.", variant: "destructive" });
@@ -507,6 +520,14 @@ export default function Home() {
             </CardContent>
           </Card>
         </div>
+
+        <Card className="mb-6 shadow-sm border-border bg-card">
+          <CardHeader><CardTitle className="text-sm uppercase tracking-wider">Atlas & Weekly Board</CardTitle><CardDescription>Sync Atlas route IDs, then post or update the seven-day Discord board without a ping. Daily posts use the same saved selections.</CardDescription></CardHeader>
+          <CardContent className="flex flex-wrap gap-3">
+            <Button variant="outline" disabled={!!boardAction} onClick={() => runBoardAction("atlas-sync")}>{boardAction === "atlas-sync" ? "Syncing..." : "Sync Atlas Routes"}</Button>
+            <Button variant="outline" disabled={!!boardAction} onClick={() => runBoardAction("weekly-board")}>{boardAction === "weekly-board" ? "Updating..." : "Update Weekly Board"}</Button>
+          </CardContent>
+        </Card>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           <Card className="col-span-1 shadow-sm border-border bg-card flex flex-col">
