@@ -522,7 +522,7 @@ export default function Home() {
         </div>
 
         <Card className="mb-6 shadow-sm border-border bg-card">
-          <CardHeader><CardTitle className="text-sm uppercase tracking-wider">Atlas Route Sync</CardTitle><CardDescription>Sync Atlas route IDs and aircraft. Discord posting is paused until you ask to resume.</CardDescription></CardHeader>
+          <CardHeader><CardTitle className="text-sm uppercase tracking-wider">Atlas Route Sync</CardTitle><CardDescription>Sync Atlas route IDs and aircraft for the daily route post.</CardDescription></CardHeader>
           <CardContent className="flex flex-wrap gap-3">
             <Button variant="outline" disabled={!!boardAction} onClick={() => runBoardAction("atlas-sync")}>{boardAction === "atlas-sync" ? "Syncing..." : "Sync Atlas Routes"}</Button>
           </CardContent>
@@ -572,9 +572,9 @@ export default function Home() {
                 </span>
               </label>
               <div className="mt-auto pt-2">
-                <Button onClick={handlePostRoutes} disabled={true} className="w-full font-mono" data-testid="button-post-routes">
+                <Button onClick={handlePostRoutes} disabled={postRoutes.isPending || total === 0} className="w-full font-mono" data-testid="button-post-routes">
                   {postRoutes.isPending ? <RefreshCw className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
-                  Posting Paused
+                  {postRoutes.isPending ? "Posting..." : "Post Routes"}
                 </Button>
               </div>
             </CardContent>

@@ -135,8 +135,8 @@ function flagToEmoji(value: string) {
   return [...match[1].toUpperCase()].map((letter) => String.fromCodePoint(0x1f1e6 + letter.charCodeAt(0) - 65)).join("");
 }
 
-// Posting stays paused until the owner explicitly asks to resume.
-const discordPostingPaused = true;
+// The owner has resumed daily posting.
+const discordPostingPaused = false;
 async function sendDiscordMessage(message: string, options: any = {}) {
   if (discordPostingPaused) throw new Error("Discord posting is paused until the owner asks to resume.");
   const token = process.env.DISCORD_BOT_TOKEN;
