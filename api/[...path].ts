@@ -4,6 +4,7 @@ import express from "express";
 import multer from "multer";
 import { parse } from "csv-parse/sync";
 import { Pool } from "pg";
+import { createHash } from "node:crypto";
 import { indexAtlasRoutes, pirepUrl, withAtlasAircraft, durationMinutes, dailyEmbeds } from "../lib/atlas-board/index.cjs";
 
 const app = express();
@@ -138,12 +139,12 @@ function flagToEmoji(value: string) {
 // Posting stays paused until the owner explicitly asks to resume.
 const discordPostingPaused = true;
 async function sendDiscordMessage(message: string, options: any = {}) {
-  if (discordPostingPaused) throw new Error("Discord posting is paused until the owner asks to resume.");
+  if (discordPostingPaused && options.testChannel !== true) throw new Error("Discord posting is paused until the owner asks to resume.");
   const token = process.env.DISCORD_BOT_TOKEN;
   if (!token) throw new Error("DISCORD_BOT_TOKEN is not configured in Vercel.");
   await ensureSchema();
   const stored = await pool.query("SELECT value FROM settings WHERE key = 'schedule_channel_id'");
-  const channelId = process.env.DISCORD_CHANNEL_ID || stored.rows[0]?.value;
+  const channelId = options.testChannel === true ? "1237046573666402324" : (process.env.DISCORD_CHANNEL_ID || stored.rows[0]?.value);
   if (!channelId) throw new Error("No Discord schedule channel is configured.");
   const headers = { Authorization: `Bot ${token}`, "Content-Type": "application/json" };
   let content = message.replace(/\bflag_[a-z]{2}\b/gi, flagToEmoji);
@@ -330,6 +331,38 @@ app.post("/api/atlas-sync", async (_req, res) => {
   catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : "Atlas sync failed." }); }
 });
 
+function renderDaily(date: string, day: string, routesToPost: any[], atlasIndex: any) {
+  const lines = routesToPost.map((selected: any) => {
+      const route = withAtlasAircraft(selected, atlasIndex);
+      const origin = `${route.originCity || ""}${route.originFlag ? " " + route.originFlag : ""} (${route.origin})`.trim();
+      const destination = `${route.destinationCity || ""}${route.destinationFlag ? " " + route.destinationFlag : ""} (${route.destination})`.trim();
+      const tail = route.airlineEmoji ? `:${route.airlineEmoji}:` : "✈️";
+      const link = pirepUrl(route, atlasIndex);
+      const details = [route.aircraft || "Aircraft TBA", route.duration || "Time TBA", link ? `[File PIREP](${link})` : null].filter(Boolean).join(" • ");
+      return `${tail} **${route.flightNumber || "Flight"}** · ${origin} → ${destination}\n> ${details}`;
+    });
+  const dateLabel = new Date(date + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  const embeds = dailyEmbeds(`📅 ${day}, ${dateLabel}`, lines);
+  return embeds;
+}
+
+// Restricted one-time test, removed after delivery.
+app.post("/api/daily-test-once", async (req, res) => {
+  const token = String(req.get("X-Test-Token") || "");
+  if (createHash("sha256").update(token).digest("hex") !== "0e0c168d510a9e87a3ca0ac23ecbb9ff71da011e25409db9c389fdd9f08ad838") return res.status(404).end();
+  try {
+    await ensureSchema();
+    const date = "2026-12-27";
+    const result = await pool.query("SELECT routes FROM daily_route_plans WHERE date = $1", [date]);
+    if (!result.rows[0]) return res.status(404).json({ error: "No saved routes for the example date." });
+    const stored = await pool.query("SELECT value FROM settings WHERE key = 'atlas_route_index'");
+    const index = stored.rows[0] ? JSON.parse(stored.rows[0].value).index : {};
+    const embeds = renderDaily(date, "Sunday", result.rows[0].routes, index);
+    for (const embed of embeds) await sendDiscordMessage("🧪 **TEST**", { embeds: [embed], noPing: true, testChannel: true });
+    res.json({ message: "Test sent", date, count: result.rows[0].routes.length });
+  } catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : "Could not send the test." }); }
+});
+
 app.post("/api/post-routes", async (req, res) => {
   if (discordPostingPaused) {
     if (req.body?.manual === true) return res.status(423).json({ error: "Discord posting is paused until the owner asks to resume." });
@@ -356,17 +389,7 @@ app.post("/api/post-routes", async (req, res) => {
     if (process.env.ATLAS_API_KEY) { try { await syncAtlas(); atlasFresh = true; } catch (error) { console.error("Atlas sync failed; posting without links:", error); } }
     const atlasSetting = await pool.query("SELECT value FROM settings WHERE key = 'atlas_route_index'");
     const atlasIndex = atlasFresh && atlasSetting.rows[0] ? JSON.parse(atlasSetting.rows[0].value).index : {};
-    const lines = routesToPost.map((selected: any) => {
-      const route = withAtlasAircraft(selected, atlasIndex);
-      const origin = `${route.originCity || ""}${route.originFlag ? " " + route.originFlag : ""} (${route.origin})`.trim();
-      const destination = `${route.destinationCity || ""}${route.destinationFlag ? " " + route.destinationFlag : ""} (${route.destination})`.trim();
-      const tail = route.airlineEmoji ? `:${route.airlineEmoji}:` : "✈️";
-      const link = pirepUrl(route, atlasIndex);
-      const details = [route.aircraft || "Aircraft TBA", route.duration || "Time TBA", link ? `[File PIREP](${link})` : null].filter(Boolean).join(" • ");
-      return `${tail} **${route.flightNumber || "Flight"}** · ${origin} → ${destination}\n> ${details}`;
-    });
-    const dateLabel = new Date(date + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-    const embeds = dailyEmbeds(`📅 ${day}, ${dateLabel}`, lines);
+    const embeds = renderDaily(date, day, routesToPost, atlasIndex);
     for (let i = 0; i < embeds.length; i++) {
       const ping = i === 0 && req.body?.includePilotPing !== false ? "<@&1208309349064376320>" : "";
       await sendDiscordMessage(ping, { embeds: [embeds[i]] });
