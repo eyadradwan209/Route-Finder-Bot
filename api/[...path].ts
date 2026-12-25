@@ -4,7 +4,7 @@ import express from "express";
 import multer from "multer";
 import { parse } from "csv-parse/sync";
 import { Pool } from "pg";
-import { indexAtlasRoutes, pirepUrl, withAtlasAircraft, durationMinutes, dateRange } from "../lib/atlas-board/index.mjs";
+import { indexAtlasRoutes, pirepUrl, withAtlasAircraft, durationMinutes, dateRange } from "../lib/atlas-board/index.cjs";
 
 const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024 } });

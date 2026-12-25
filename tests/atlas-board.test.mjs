@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { routeKey, indexAtlasRoutes, pirepUrl, withAtlasAircraft, durationMinutes, dateRange } from '../lib/atlas-board/index.mjs';
+import atlasBoard from '../lib/atlas-board/index.cjs';
+const { routeKey, indexAtlasRoutes, pirepUrl, withAtlasAircraft, durationMinutes, dateRange } = atlasBoard;
 
 test('matches only flight number, departure and arrival', () => {
   const index = indexAtlasRoutes([{ id: 270251, routeNumber: 'AC 178', depICAO: 'cyeg', arrICAO: 'CYYZ' }]);
