@@ -140,7 +140,7 @@ async function sendDiscordMessage(message: string, options: any = {}) {
   if (!token) throw new Error("DISCORD_BOT_TOKEN is not configured in Vercel.");
   await ensureSchema();
   const stored = await pool.query("SELECT value FROM settings WHERE key = 'schedule_channel_id'");
-  const channelId = options.testChannel === true ? "1237046573666402324" : (process.env.DISCORD_CHANNEL_ID || stored.rows[0]?.value);
+  const channelId = process.env.DISCORD_CHANNEL_ID || stored.rows[0]?.value;
   if (!channelId) throw new Error("No Discord schedule channel is configured.");
   const headers = { Authorization: `Bot ${token}`, "Content-Type": "application/json" };
   let content = message.replace(/\bflag_[a-z]{2}\b/gi, flagToEmoji);
@@ -329,7 +329,7 @@ app.post("/api/atlas-sync", async (_req, res) => {
   catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : "Atlas sync failed." }); }
 });
 
-async function refreshWeeklyBoard(testChannel = false) {
+async function refreshWeeklyBoard() {
   const settings = await pool.query("SELECT key, value FROM settings WHERE key IN ('airport_schedule', 'weekly_board_messages', 'atlas_route_index')");
   const values = Object.fromEntries(settings.rows.map(row => [row.key, row.value]));
   const schedule = values.airport_schedule ? JSON.parse(values.airport_schedule) : {};
@@ -356,22 +356,21 @@ async function refreshWeeklyBoard(testChannel = false) {
   }
   const todayUTC = new Date().toISOString().slice(0, 10);
   const pages = paginateEmbeds(weeklyEmbeds(days, todayUTC));
-  const heading = `${testChannel ? "🧪 **TEST BOARD**\n" : ""}✈️ **ROUTES OF THE WEEK**\n🗓️ ${dates[0]} — ${dates[6]} UTC\nFly the routes below and file your PIREP through Atlas.`;
+  const heading = `✈️ **ROUTES OF THE WEEK**\n🗓️ ${dates[0]} — ${dates[6]} UTC\nFly the routes below and file your PIREP through Atlas.`;
   // Keep the board messages and update them instead of creating duplicates.
   const resultIds = [];
   let boardChannelId = oldBoard.channelId;
   for (let i = 0; i < pages.length; i++) {
     let sent;
     const content = i === 0 ? heading : "✈️ **ROUTES OF THE WEEK · continued**";
-    try { sent = await sendDiscordMessage(content, { messageId: testChannel ? undefined : oldBoard.ids?.[i], embeds: pages[i], noPing: true, testChannel }); }
+    try { sent = await sendDiscordMessage(content, { messageId: oldBoard.ids?.[i], embeds: pages[i], noPing: true }); }
     catch (error) {
       if (error.status !== 404 || !oldBoard.ids?.[i]) throw error;
-      sent = await sendDiscordMessage(content, { embeds: pages[i], noPing: true, testChannel });
+      sent = await sendDiscordMessage(content, { embeds: pages[i], noPing: true });
     }
     resultIds.push(sent.id);
     boardChannelId = sent.channelId;
   }
-  if (testChannel) return { start: dates[0], end: dates[6], pages: pages.length };
   // Remove surplus pages after a shorter board update.
   for (const id of (oldBoard.ids || []).slice(resultIds.length)) {
     const channel = process.env.DISCORD_CHANNEL_ID || oldBoard.channelId;
@@ -392,8 +391,8 @@ async function updateExistingBoard() {
   }
 }
 
-app.post("/api/weekly-board", async (req, res) => {
-  try { await ensureSchema(); res.json(await refreshWeeklyBoard(req.body?.test === true)); }
+app.post("/api/weekly-board", async (_req, res) => {
+  try { await ensureSchema(); res.json(await refreshWeeklyBoard()); }
   catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : "Could not update the weekly board." }); }
 });
 
