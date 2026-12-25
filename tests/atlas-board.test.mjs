@@ -27,3 +27,22 @@ test('sorts duration values and creates a UTC date range across months', () => {
   assert.equal(withAtlasAircraft(route, index).aircraft, 'EgyptAir Boeing 787-9');
   assert.equal(pirepUrl({ ...route, flightNumber: 'OLD1' }, index), null);
 });
+
+test('starts the board on Monday, including Sunday at week boundaries', () => {
+  const { mondayOf } = atlasBoard;
+  assert.equal(mondayOf('2026-12-27'), '2026-12-21');
+  assert.equal(mondayOf('2026-12-28'), '2026-12-28');
+  assert.equal(mondayOf('2027-01-01'), '2026-12-28');
+});
+
+test('formats all seven days with a highlighted today and no ping', () => {
+  const { weeklyEmbeds, paginateEmbeds } = atlasBoard;
+  const dates = dateRange('2026-12-21');
+  const days = dates.map(date => ({ date, routes: [] }));
+  days[0].routes = [{ flightNumber: 'MS123', origin: 'HECA', destination: 'EGLL', aircraft: 'EgyptAir 787-9', duration: '5:30' }];
+  const embeds = weeklyEmbeds(days, dates[0]);
+  assert.equal(embeds.length, 7);
+  assert.match(embeds[0].title, /Monday.*TODAY/);
+  assert.match(embeds[0].description, /MS123/);
+  assert.equal(paginateEmbeds(embeds).flat().length, 7);
+});
