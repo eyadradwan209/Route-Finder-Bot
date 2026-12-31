@@ -396,11 +396,14 @@ export default function Home() {
       const formData = new FormData();
       formData.append("file", file);
       const response = await fetch("/api/upload", { method: "POST", body: formData });
-      if (!response.ok) throw new Error("Failed to upload routes");
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.error || "Could not upload the CSV file.");
+      }
       toast({ title: "Upload Successful", description: "Successfully imported route data." });
       queryClient.invalidateQueries({ queryKey: getGetRoutesQueryKey() });
-    } catch {
-      toast({ title: "Upload Failed", description: "There was an error uploading the CSV file.", variant: "destructive" });
+    } catch (error: any) {
+      toast({ title: "Upload Failed", description: error?.message || "There was an error uploading the CSV file.", variant: "destructive" });
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";

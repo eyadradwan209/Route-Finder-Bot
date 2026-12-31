@@ -67,7 +67,7 @@ app.post("/api/upload", upload.single("file"), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: "Choose a CSV file first." });
     await ensureSchema();
-    const rows = parse(req.file.buffer, { columns: true, skip_empty_lines: true, trim: true }) as Record<string, string>[];
+    const rows = parse(req.file.buffer, { bom: true, columns: true, skip_empty_lines: true, trim: true }) as Record<string, string>[];
     const values = rows.map((row) => ({
       origin: csvValue(row, "origin", "Origin", "ORIGIN")?.toUpperCase(),
       originCity: csvValue(row, "origin_city", "originCity", "Origin City"),
