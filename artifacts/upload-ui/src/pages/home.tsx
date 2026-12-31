@@ -436,7 +436,8 @@ export default function Home() {
           <p className="text-muted-foreground mt-1 font-mono text-sm">Internal Flight Route Administration Tool</p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <a href="/pireps" className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">PIREP Review</a>
           <input
             type="file"
             accept=".csv"

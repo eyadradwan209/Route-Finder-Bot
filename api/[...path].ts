@@ -4,7 +4,9 @@ import express from "express";
 import multer from "multer";
 import { parse } from "csv-parse/sync";
 import { Pool } from "pg";
+import { timingSafeEqual } from "node:crypto";
 import { indexAtlasRoutes, pirepUrl, withAtlasAircraft, durationMinutes, dailyEmbeds } from "../lib/atlas-board/index.cjs";
+import { findPossibleFlights } from "../lib/pirep-review/index.cjs";
 
 const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024 } });
@@ -39,6 +41,68 @@ function csvValue(row: Record<string, string>, ...names: string[]) {
 app.use(express.json());
 
 app.get("/api/healthz", (_req, res) => res.json({ status: "ok" }));
+
+// PIREP data is staff-only. Fail closed until a separate review password is set.
+function reviewAuth(req, res, next) {
+  res.setHeader("Cache-Control", "no-store");
+  const expected = process.env.PIREP_REVIEW_PASSWORD;
+  if (!expected || expected.length < 32) return res.status(503).json({ error: "PIREP review access has not been configured." });
+  const actual = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  const a = Buffer.from(actual), b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return res.status(401).json({ error: "Incorrect review password." });
+  next();
+}
+
+async function atlasPireps() {
+  if (!process.env.ATLAS_API_KEY) throw new Error("Atlas API is not configured.");
+  const response = await fetch("https://atlas.va-center.com/api/external/pireps/all", { headers: { Authorization: `Bearer ${process.env.ATLAS_API_KEY}` }, signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error("Atlas could not load PIREPs.");
+  const payload = await response.json();
+  if (!Array.isArray(payload.data)) throw new Error("Atlas returned an unexpected PIREP response.");
+  return payload.data;
+}
+
+let ifToken: { value: string; expiresAt: number } | undefined;
+let ifTokenRequest: Promise<string> | undefined;
+async function infiniteFlightToken() {
+  if (ifToken && ifToken.expiresAt > Date.now() + 60000) return ifToken.value;
+  if (!ifTokenRequest) ifTokenRequest = (async () => {
+    const response = await fetch("https://api.infiniteflight.com/auth/v2/connect/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "client_credentials", client_id: process.env.IF_CLIENT_ID!, client_secret: process.env.IF_CLIENT_SECRET! }), signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error("Infinite Flight client authorization failed or is awaiting approval.");
+    const token = await response.json();
+    if (!token.access_token || !Number.isFinite(Number(token.expires_in))) throw new Error("Infinite Flight did not return a usable access token.");
+    ifToken = { value: token.access_token, expiresAt: Date.now() + Number(token.expires_in) * 1000 };
+    return ifToken.value;
+  })().finally(() => { ifTokenRequest = undefined; });
+  return ifTokenRequest;
+}
+
+app.get("/api/pirep-review", reviewAuth, async (_req, res) => {
+  try {
+    const reports = await atlasPireps();
+    reports.sort((a, b) => String(b.date || b.createdAt || "").localeCompare(String(a.date || a.createdAt || "")) || Number(b.id || 0) - Number(a.id || 0));
+    res.json({ reports: reports.slice(0, 50), total: reports.length, infiniteFlightConfigured: Boolean(process.env.IF_CLIENT_ID && process.env.IF_CLIENT_SECRET) });
+  } catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : "Could not load PIREPs." }); }
+});
+
+app.post("/api/pirep-review/check", reviewAuth, async (req, res) => {
+  const { reportId, userId } = req.body || {};
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(userId || ""))) return res.status(400).json({ error: "Enter the pilot’s Infinite Flight user ID." });
+  if (!process.env.IF_CLIENT_ID || !process.env.IF_CLIENT_SECRET) return res.status(503).json({ error: "Infinite Flight access is not configured yet." });
+  try {
+    const reports = await atlasPireps();
+    const report = reports.find(r => String(r.id) === String(reportId));
+    if (!report) return res.status(404).json({ error: "PIREP not found in Atlas." });
+    if (findPossibleFlights(report, []) === null) return res.json({ status: "unavailable", message: "The report is missing a usable flight date or airport." });
+    const token = await infiniteFlightToken();
+    const response = await fetch(`https://api.infiniteflight.com/public/v3/users/${encodeURIComponent(userId)}/flights?page=1`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error("Infinite Flight flight history could not be loaded.");
+    const data = await response.json();
+    if (data.errorCode !== 0 || !Array.isArray(data.result?.data)) throw new Error("Infinite Flight returned an unexpected flight history.");
+    const candidates = findPossibleFlights(report, data.result.data);
+    res.json(candidates.length ? { status: "possible_match", message: `${candidates.length} flight(s) match the route and UTC start date. Confirm the pilot ID, duration, aircraft and flight details in Infinite Flight before accepting.` } : { status: "not_found", message: "No matching route and UTC start date found on the first page of this pilot’s online flight history. This does not prove the flight was not flown." });
+  } catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : "Cross-check unavailable." }); }
+});
 
 app.get("/api/routes", async (_req, res) => {
   try {
