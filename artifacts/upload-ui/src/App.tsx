@@ -18,7 +18,7 @@ function StaffArea({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
   async function verify(value: string) {
-    const response = await fetch("/api/admin/session", { headers: { Authorization: `Bearer ${value}` }, cache: "no-store" });
+    const response = await fetch("/api/admin-session", { headers: { Authorization: `Bearer ${value}` }, cache: "no-store" });
     return response.ok;
   }
   useEffect(() => { const existing = getAdminToken(); if (!existing) { setReady(true); return; } verify(existing).then(ok => { if (!ok) clearAdminToken(); setSignedIn(ok); }).catch(() => { clearAdminToken(); }).finally(() => setReady(true)); }, []);

@@ -55,7 +55,7 @@ app.use("/api", (req, res, next) => {
   }
   return res.status(401).json({ error: "Staff sign-in required." });
 });
-app.get("/api/admin/session", (_req, res) => res.json({ authenticated: true }));
+app.get("/api/admin-session", (_req, res) => res.json({ authenticated: true }));
 
 async function atlasPireps() {
   if (!process.env.ATLAS_API_KEY) throw new Error("Atlas API is not configured.");
@@ -89,7 +89,7 @@ app.get("/api/pirep-review", async (_req, res) => {
   } catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : "Could not load PIREPs." }); }
 });
 
-app.post("/api/pirep-review/check", async (req, res) => {
+app.post("/api/pirep-check", async (req, res) => {
   const { reportId, userId } = req.body || {};
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(userId || ""))) return res.status(400).json({ error: "Enter the pilot’s Infinite Flight user ID." });
   if (!process.env.IF_CLIENT_ID || !process.env.IF_CLIENT_SECRET) return res.status(503).json({ error: "Infinite Flight access is not configured yet." });

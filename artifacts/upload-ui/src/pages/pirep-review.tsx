@@ -25,7 +25,7 @@ export default function PirepReview() {
     const key = String(report.id);
     setChecks(v => ({ ...v, [key]: "Checking…" }));
     try {
-      const response = await fetch("/api/pirep-review/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reportId: report.id, userId: userIds[key] }) });
+      const response = await fetch("/api/pirep-check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reportId: report.id, userId: userIds[key] }) });
       const data = await response.json();
       setChecks(v => ({ ...v, [key]: data.message || data.error || "Cross-check unavailable." }));
     } catch { setChecks(v => ({ ...v, [key]: "Cross-check unavailable. Try again later." })); }
