@@ -4,9 +4,9 @@ import express from "express";
 import multer from "multer";
 import { parse } from "csv-parse/sync";
 import { Pool } from "pg";
-import { timingSafeEqual } from "node:crypto";
 import { indexAtlasRoutes, pirepUrl, withAtlasAircraft, durationMinutes, dailyEmbeds } from "../lib/atlas-board/index.cjs";
 import { findPossibleFlights } from "../lib/pirep-review/index.cjs";
+import { authorizedRole } from "../lib/admin-auth/index.cjs";
 
 const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024 } });
@@ -42,16 +42,20 @@ app.use(express.json());
 
 app.get("/api/healthz", (_req, res) => res.json({ status: "ok" }));
 
-// PIREP data is staff-only. Fail closed until a separate review password is set.
-function reviewAuth(req, res, next) {
+// All operational endpoints require a high-entropy admin token. The scheduler
+// gets its own token, limited to posting the scheduled daily routes.
+app.use("/api", (req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
-  const expected = process.env.PIREP_REVIEW_PASSWORD;
-  if (!expected || expected.length < 32) return res.status(503).json({ error: "PIREP review access has not been configured." });
-  const actual = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-  const a = Buffer.from(actual), b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return res.status(401).json({ error: "Incorrect review password." });
-  next();
-}
+  const role = authorizedRole(req.method, req.path, req.headers.authorization, process.env);
+  if (role === "admin") return next();
+  if (role === "cron") {
+    // The scheduled credential cannot set arbitrary dates, counts, or manual options.
+    req.body = {};
+    return next();
+  }
+  return res.status(401).json({ error: "Staff sign-in required." });
+});
+app.get("/api/admin/session", (_req, res) => res.json({ authenticated: true }));
 
 async function atlasPireps() {
   if (!process.env.ATLAS_API_KEY) throw new Error("Atlas API is not configured.");
@@ -77,7 +81,7 @@ async function infiniteFlightToken() {
   return ifTokenRequest;
 }
 
-app.get("/api/pirep-review", reviewAuth, async (_req, res) => {
+app.get("/api/pirep-review", async (_req, res) => {
   try {
     const reports = await atlasPireps();
     reports.sort((a, b) => String(b.date || b.createdAt || "").localeCompare(String(a.date || a.createdAt || "")) || Number(b.id || 0) - Number(a.id || 0));
@@ -85,7 +89,7 @@ app.get("/api/pirep-review", reviewAuth, async (_req, res) => {
   } catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : "Could not load PIREPs." }); }
 });
 
-app.post("/api/pirep-review/check", reviewAuth, async (req, res) => {
+app.post("/api/pirep-review/check", async (req, res) => {
   const { reportId, userId } = req.body || {};
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(userId || ""))) return res.status(400).json({ error: "Enter the pilot’s Infinite Flight user ID." });
   if (!process.env.IF_CLIENT_ID || !process.env.IF_CLIENT_SECRET) return res.status(503).json({ error: "Infinite Flight access is not configured yet." });
