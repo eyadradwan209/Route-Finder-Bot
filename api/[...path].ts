@@ -56,6 +56,7 @@ app.use("/api", (req, res, next) => {
   return res.status(401).json({ error: "Staff sign-in required." });
 });
 app.get("/api/admin-session", (_req, res) => res.json({ authenticated: true }));
+app.post("/api/cron-check", (_req, res) => res.json({ authenticated: true, message: "Scheduler authentication is working; no routes were posted." }));
 
 async function atlasPireps() {
   if (!process.env.ATLAS_API_KEY) throw new Error("Atlas API is not configured.");

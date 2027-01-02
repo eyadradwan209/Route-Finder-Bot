@@ -10,5 +10,6 @@ test('rejects absent, incorrect and short credentials', () => {
 test('admin credential accesses operational routes', () => assert.equal(authorizedRole('DELETE', '/routes', `Bearer ${env.ADMIN_ACCESS_TOKEN}`, env), 'admin'));
 test('cron credential is limited to the post endpoint', () => {
   assert.equal(authorizedRole('POST', '/post-routes', `Bearer ${env.CRON_SECRET}`, env), 'cron');
+  assert.equal(authorizedRole('POST', '/cron-check', `Bearer ${env.CRON_SECRET}`, env), 'cron');
   for (const [method, path] of [['DELETE', '/routes'], ['POST', '/send-message'], ['GET', '/routes'], ['POST', '/post-routes/other']]) assert.equal(authorizedRole(method, path, `Bearer ${env.CRON_SECRET}`, env), null);
 });
