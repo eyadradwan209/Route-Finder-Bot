@@ -94,7 +94,7 @@ app.get("/api/pirep-review", async (_req, res) => {
       if (Array.isArray(payload.data)) members = payload.data;
     }
     const memberById = new Map(members.map(m => [String(m.id), m]));
-    reports.forEach(r => { const m = memberById.get(String(r.pilotID)); if (m) r.reviewPilot = { callsign: m.callsign, name: m.name, firstName: m.firstName, lastName: m.lastName, username: m.username, user: m.user, User: m.User }; });
+    reports.forEach(r => { const m = memberById.get(String(r.pilotID)); if (m) { const u = m.user || m.User || {}; r.reviewPilot = { callsign: m.callsign, name: m.name, firstName: m.firstName || u.firstName, lastName: m.lastName || u.lastName, username: m.username || u.username, user: { name: u.name } }; } });
     reports.sort((a, b) => String(b.reportDate || b.flightDate || b.date || b.createdAt || "").localeCompare(String(a.reportDate || a.flightDate || a.date || a.createdAt || "")) || Number(b.id || 0) - Number(a.id || 0));
     res.json({ reports: reports.slice(0, 50), total: reports.length, infiniteFlightConfigured: Boolean(process.env.IF_CLIENT_ID && process.env.IF_CLIENT_SECRET) });
   } catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : "Could not load PIREPs." }); }
