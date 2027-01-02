@@ -84,8 +84,18 @@ async function infiniteFlightToken() {
 
 app.get("/api/pirep-review", async (_req, res) => {
   try {
-    const reports = await atlasPireps();
-    reports.sort((a, b) => String(b.date || b.createdAt || "").localeCompare(String(a.date || a.createdAt || "")) || Number(b.id || 0) - Number(a.id || 0));
+    const [reports, memberResponse] = await Promise.all([
+      atlasPireps(),
+      fetch("https://atlas.va-center.com/api/external/members/all", { headers: { Authorization: `Bearer ${process.env.ATLAS_API_KEY}` }, signal: AbortSignal.timeout(15000) }).catch(() => null),
+    ]);
+    let members = [];
+    if (memberResponse?.ok) {
+      const payload = await memberResponse.json();
+      if (Array.isArray(payload.data)) members = payload.data;
+    }
+    const memberById = new Map(members.map(m => [String(m.id), m]));
+    reports.forEach(r => { const m = memberById.get(String(r.pilotID)); if (m) r.reviewPilot = { callsign: m.callsign, name: m.name, firstName: m.firstName, lastName: m.lastName, username: m.username, user: m.user, User: m.User }; });
+    reports.sort((a, b) => String(b.reportDate || b.flightDate || b.date || b.createdAt || "").localeCompare(String(a.reportDate || a.flightDate || a.date || a.createdAt || "")) || Number(b.id || 0) - Number(a.id || 0));
     res.json({ reports: reports.slice(0, 50), total: reports.length, infiniteFlightConfigured: Boolean(process.env.IF_CLIENT_ID && process.env.IF_CLIENT_SECRET) });
   } catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : "Could not load PIREPs." }); }
 });
