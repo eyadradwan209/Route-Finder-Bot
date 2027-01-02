@@ -5,12 +5,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/home";
 import PirepReview from "@/pages/pirep-review";
+import PublicHome from "@/pages/public-home";
 import { useEffect, useState } from "react";
 import { clearAdminToken, getAdminToken, setAdminToken } from "@/lib/admin-auth";
-
-function PublicPage() {
-  return <main className="min-h-screen bg-slate-950 text-slate-100"><div className="mx-auto max-w-4xl px-6 py-20"><p className="text-sm font-bold uppercase tracking-widest text-cyan-300">EgyptAir Virtual Group</p><h1 className="mt-5 text-4xl font-bold sm:text-5xl">Our operations dashboard</h1><p className="mt-6 max-w-2xl text-lg leading-8 text-slate-300">A staff tool for managing virtual airline routes, featured airports, Discord route posts and pilot flight reports. It brings together our Atlas crew center and, when approved, Infinite Flight flight information.</p><section className="mt-12 grid gap-5 sm:grid-cols-2"><div className="rounded-xl border border-slate-700 p-6"><h2 className="font-semibold text-white">Route planning</h2><p className="mt-2 text-slate-300">Staff can schedule featured airports and prepare daily routes for our virtual pilots.</p></div><div className="rounded-xl border border-slate-700 p-6"><h2 className="font-semibold text-white">Flight reports</h2><p className="mt-2 text-slate-300">Staff can review Atlas PIREPs and compare reported flights with Infinite Flight online flight history when the connection is available.</p></div></section><div className="mt-10"><a href="/admin" className="inline-block rounded-lg bg-cyan-400 px-5 py-3 font-bold text-slate-950">Staff sign in</a></div><p className="mt-10 text-sm text-slate-400">For Infinite Flight simulation and virtual airline activities only.</p></div></main>;
-}
 
 function StaffArea({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
@@ -40,7 +37,7 @@ const queryClient = new QueryClient({
 function Router() {
   return (
     <Switch>
-      <Route path="/" component={PublicPage} />
+      <Route path="/" component={PublicHome} />
       <Route path="/admin"> <StaffArea><Home /></StaffArea> </Route>
       <Route path="/pireps"> <StaffArea><PirepReview /></StaffArea> </Route>
       <Route component={NotFound} />
