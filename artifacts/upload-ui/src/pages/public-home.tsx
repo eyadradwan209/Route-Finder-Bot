@@ -36,7 +36,7 @@ export default function PublicHome() {
   return <div className="min-h-screen bg-[#f5f7f7] font-sans text-[#142c40]">
     <header className="border-b border-white/10 bg-[#081d30] text-white">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-5 sm:px-8 lg:px-12">
-        <a href="/" className="flex items-center gap-3" aria-label="EgyptAir Virtual Group home"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-300 text-[#0a2535]"><Plane className="h-5 w-5"/></span><span className="leading-tight"><span className="block text-sm font-bold tracking-wide">EGYPTAIR VIRTUAL</span><span className="block text-[10px] uppercase tracking-[.22em] text-slate-400">Group operations</span></span></a>
+        <a href="/" className="relative block h-[78px] w-[145px] shrink-0 overflow-hidden" aria-label="EgyptAir Virtual Group home"><img src="/brand/egyptair-virtual-logo.png" alt="EgyptAir Virtual Group" className="absolute left-[-51px] top-[-26px] h-auto w-[247px] max-w-none" /></a>
         <nav aria-label="Main navigation" className="flex items-center gap-5 text-sm"><a href="#about" className="hidden text-slate-300 transition hover:text-white sm:block">About</a><a href="#preview" className="hidden text-slate-300 transition hover:text-white sm:block">Preview</a><a href="/admin" className="inline-flex items-center gap-2 rounded-full border border-white/25 px-4 py-2.5 font-semibold transition hover:bg-white/10"><LockKeyhole className="h-3.5 w-3.5"/>Staff sign in</a></nav>
       </div>
     </header>
